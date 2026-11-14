@@ -727,9 +727,10 @@
             <details class="dash-panel" style="margin-top:16px;">
                 <summary style="cursor:pointer;font-weight:700;">Ver cifras de viviendas por provincia</summary>
                 <div style="overflow-x:auto;margin-top:12px;">
-                    <table class="dash-table"><thead><tr><th>Provincia</th><th>UPM comparables</th><th>Antes</th><th>Después</th><th>Diferencia</th><th>Variación</th></tr></thead><tbody id="tablaViviendasBody"></tbody></table>
+                    <table class="dash-table"><thead><tr><th>Provincia</th><th>Total de viviendas programadas</th><th>UPM comparables</th><th>Antes</th><th>Después</th><th>Diferencia</th><th>Variación</th></tr></thead><tbody id="tablaViviendasBody"></tbody></table>
                 </div>
-                <p class="dash-note">Diferencia = después − antes. Variación = diferencia / antes × 100. Si antes es cero, el porcentaje no se calcula. Un dato faltante no se considera cero.</p>
+                <p class="dash-note">Total de viviendas programadas = TOT_VIV de todas las UPM del conjunto filtrado, incluidas las pendientes. Antes y después corresponden solo a UPM verificadas con ambos valores válidos. Diferencia = después − antes. Variación = diferencia / antes × 100. Si antes es cero, el porcentaje no se calcula. Un dato faltante no se considera cero.</p>
+                <p class="dash-note" style="padding:10px 12px;background:#fffbeb;border-left:4px solid #d97706;color:#92400e;"><strong>* Nota:</strong> Las actualizaciones cartográficas en las provincias de Los Santos, Herrera, Coclé y Veraguas han sufrido atrasos debido al terremoto del 9 de octubre de 2026.</p>
             </details>
             <div style="margin-top: 12px; padding-top: 10px; border-top: 2px solid #e2e8f0; display: flex; justify-content: space-between; align-items: center; font-size: 11px; color: #64748b; font-weight: 500; flex-wrap: wrap; gap: 8px;">
                 <span id="statsGrafico" style="color: #0f172a; font-weight: 600;">📊 Total UPM: <span style="color: #3b82f6;">0</span> | 💰 Con Viático: <span style="color: #22c55e;">0</span> | ❌ Sin Viático: <span style="color: #ef4444;">0</span> | ✅ Verificadas: <span style="color: #facc15;">0</span> | ⏳ Pendientes: <span style="color: #64748b;">0</span></span>
@@ -998,21 +999,26 @@
                 const t = Date.UTC(y, m - 1, d), date = new Date(t);
                 return date.getUTCFullYear() === y && date.getUTCMonth() === m - 1 && date.getUTCDate() === d ? t : null;
             };
-            const resultado = { total: features.length, verificadas: 0, sinFecha: 0, sinPar: 0, pares: 0, antes: 0, despues: 0, fechas: [], diario: [], acumulado: [], provincias: [] };
+            const resultado = { total: features.length, verificadas: 0, sinFecha: 0, sinPar: 0, pares: 0, programadas: 0, conProgramadas: 0, antes: 0, despues: 0, fechas: [], diario: [], acumulado: [], provincias: [] };
             const dias = new Map(), provincias = new Map();
             for (const feature of features) {
                 const p = feature.properties || {};
+                const nombre = String(p.PROV_NOMB ?? '').trim().toUpperCase() || 'SIN PROVINCIA';
+                if (!provincias.has(nombre)) provincias.set(nombre, { nombre, n: 0, programadas: 0, conProgramadas: 0, antes: 0, despues: 0 });
+                const prov = provincias.get(nombre);
+                const antes = leerNumero(p.TOT_VIV), despues = leerNumero(p.TOT_VIV_EN);
+                if (antes !== null) {
+                    resultado.programadas += antes; resultado.conProgramadas++;
+                    prov.programadas += antes; prov.conProgramadas++;
+                }
                 if (String(p.VERIFICADO ?? '').trim().toUpperCase() !== 'SI') continue;
                 resultado.verificadas++;
                 const fecha = leerFecha(p.DATE_ACT);
                 if (fecha === null) resultado.sinFecha++;
                 else dias.set(fecha, (dias.get(fecha) || 0) + 1);
-                const antes = leerNumero(p.TOT_VIV), despues = leerNumero(p.TOT_VIV_EN);
                 if (antes === null || despues === null) { resultado.sinPar++; continue; }
                 resultado.pares++; resultado.antes += antes; resultado.despues += despues;
-                const nombre = String(p.PROV_NOMB ?? '').trim().toUpperCase() || 'SIN PROVINCIA';
-                if (!provincias.has(nombre)) provincias.set(nombre, { nombre, n: 0, antes: 0, despues: 0 });
-                const prov = provincias.get(nombre); prov.n++; prov.antes += antes; prov.despues += despues;
+                prov.n++; prov.antes += antes; prov.despues += despues;
             }
             const orden = [...dias.keys()].sort((a,b) => a-b);
             let acumulado = 0;
@@ -1044,7 +1050,8 @@
             txt('statsGrafico', `Filtros del mapa aplicados · ${num(r.total)} UPM · ${num(r.verificadas)} verificadas · ${num(r.pares)} comparables en viviendas`);
             txt('sinAvance', r.fechas.length ? '' : 'No hay UPM verificadas con DATE_ACT válido para esta selección.');
             txt('sinViviendas', r.pares ? '' : 'No hay UPM verificadas con ambos valores de viviendas para comparar.');
-            document.getElementById('tablaViviendasBody').innerHTML = r.provincias.map(p => `<tr><th scope="row">${escape(p.nombre)}</th><td>${num(p.n)}</td><td>${num(p.antes)}</td><td>${num(p.despues)}</td><td>${signed(p.despues-p.antes)}</td><td>${porcentaje(p.antes,p.despues)}</td></tr>`).join('') + (r.pares ? `<tr class="dash-total"><th scope="row">TOTAL COMPARABLE</th><td>${num(r.pares)}</td><td>${num(r.antes)}</td><td>${num(r.despues)}</td><td>${signed(r.despues-r.antes)}</td><td>${porcentaje(r.antes,r.despues)}</td></tr>` : '<tr><td colspan="6">Sin datos comparables.</td></tr>');
+            const provinciasConAtrasos = new Set(['LOS SANTOS', 'HERRERA', 'COCLÉ', 'VERAGUAS']);
+            document.getElementById('tablaViviendasBody').innerHTML = r.provincias.map(p => `<tr><th scope="row">${escape(p.nombre)}${provinciasConAtrasos.has(p.nombre) ? ' *' : ''}</th><td>${p.conProgramadas ? num(p.programadas) : 'Sin datos'}</td><td>${num(p.n)}</td><td>${p.n ? num(p.antes) : '—'}</td><td>${p.n ? num(p.despues) : '—'}</td><td>${p.n ? signed(p.despues-p.antes) : '—'}</td><td>${p.n ? porcentaje(p.antes,p.despues) : '—'}</td></tr>`).join('') + (r.total ? `<tr class="dash-total"><th scope="row">TOTAL</th><td>${r.conProgramadas ? num(r.programadas) : 'Sin datos'}</td><td>${num(r.pares)}</td><td>${r.pares ? num(r.antes) : '—'}</td><td>${r.pares ? num(r.despues) : '—'}</td><td>${r.pares ? signed(r.despues-r.antes) : '—'}</td><td>${r.pares ? porcentaje(r.antes,r.despues) : '—'}</td></tr>` : '<tr><td colspan="7">Sin datos para los filtros seleccionados.</td></tr>');
             chartsDashboard.forEach(chart => chart.destroy()); chartsDashboard = [];
             const aviso = document.getElementById('avisoGraficos');
             aviso.hidden = typeof Chart !== 'undefined' && r.total > 0;
@@ -1063,12 +1070,13 @@
                     acumulado:{position:'right',beginAtZero:true,title:{display:true,text:'UPM acumuladas'},ticks:{precision:0},grid:{drawOnChartArea:false}}
                 }}
             }));
-            document.getElementById('contenedorViviendas').style.height = Math.max(300,r.provincias.length*52+80)+'px';
+            const provinciasComparables = r.provincias.filter(p => p.n > 0);
+            document.getElementById('contenedorViviendas').style.height = Math.max(300,provinciasComparables.length*52+80)+'px';
             if (r.pares) chartsDashboard.push(new Chart(document.getElementById('graficoViviendasModal'), {
-                type:'bar',data:{labels:r.provincias.map(p=>p.nombre),datasets:[
-                    {label:'Antes · TOT_VIV',data:r.provincias.map(p=>p.antes),backgroundColor:'#94a3b8',borderRadius:3},
-                    {label:'Después · TOT_VIV_EN',data:r.provincias.map(p=>p.despues),backgroundColor:'#0d9488',borderRadius:3}
-                ]},options:{indexAxis:'y',responsive:true,maintainAspectRatio:false,interaction:{mode:'index',axis:'y',intersect:false},plugins:{legend:{position:'bottom'},tooltip:{callbacks:{footer:items=>{const p=r.provincias[items[0].dataIndex];return `${p.n} UPM comparables\nDiferencia: ${signed(p.despues-p.antes)} viviendas`;}}}},scales:{x:{beginAtZero:true,title:{display:true,text:'Viviendas'},ticks:{precision:0}},y:{ticks:{autoSkip:false},grid:{display:false}}}}
+                type:'bar',data:{labels:provinciasComparables.map(p=>p.nombre),datasets:[
+                    {label:'Antes · TOT_VIV',data:provinciasComparables.map(p=>p.antes),backgroundColor:'#94a3b8',borderRadius:3},
+                    {label:'Después · TOT_VIV_EN',data:provinciasComparables.map(p=>p.despues),backgroundColor:'#0d9488',borderRadius:3}
+                ]},options:{indexAxis:'y',responsive:true,maintainAspectRatio:false,interaction:{mode:'index',axis:'y',intersect:false},plugins:{legend:{position:'bottom'},tooltip:{callbacks:{footer:items=>{const p=provinciasComparables[items[0].dataIndex];return `${p.n} UPM comparables\nDiferencia: ${signed(p.despues-p.antes)} viviendas`;}}}},scales:{x:{beginAtZero:true,title:{display:true,text:'Viviendas'},ticks:{precision:0}},y:{ticks:{autoSkip:false},grid:{display:false}}}}
             }));
         }
 
